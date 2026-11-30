@@ -1,33 +1,69 @@
 """
-CitySupply Week 3: Data Pipeline and Baseline Metrics
-
-Expected project structure:
-citysupply-analytics/
-├── data/
-│   ├── da_bus_routes.csv
-│   ├── da_journey_records.csv
-│   └── da_ridership_summary.csv
-├── outputs/
-└── run_pipeline.py
+CitySupply Week 3: repeatable data pipeline and baseline metrics.
 
 Run from the project root:
     python run_pipeline.py
-"""
 
-from pathlib import Path
+The script reads the three CSV files from ./data, validates them, calculates
+overall, supplier, monthly and route-level metrics, and writes reports to
+./outputs.
+"""
+from __future__ import annotations
+
 import json
+import logging
+from pathlib import Path
+from typing import Dict, Tuple
+
 import pandas as pd
 
 PROJECT_DIR = Path(__file__).resolve().parent
 DATA_DIR = PROJECT_DIR / "data"
 OUTPUT_DIR = PROJECT_DIR / "outputs"
 
+REQUIRED_COLUMNS = {
+    "routes": {
+        "route_id", "route_name", "supplier_id", "source_city",
+        "destination_city", "distance_km", "standard_transit_days",
+        "carrier_type",
+    },
+    "journeys": {
+        "record_id", "po_number", "route_id", "supplier_id",
+        "order_date", "quantity_ordered", "quantity_delivered",
+        "is_on_time", "is_in_full", "otif", "defect_rate",
+        "lead_time_days", "variance_days",
+    },
+    "summary": {
+        "supplier_id", "supplier_name", "month_year", "total_shipments",
+        "otif_count", "otif_rate", "avg_lead_time_days",
+        "avg_variance_days", "defect_count", "defect_rate",
+    },
+}
 
-def load_data():
-    """Load the three source datasets."""
-    routes = pd.read_csv(DATA_DIR / "da_bus_routes.csv")
-    journeys = pd.read_csv(DATA_DIR / "da_journey_records.csv")
-    summary = pd.read_csv(DATA_DIR / "da_ridership_summary.csv")
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(levelname)s: %(message)s",
+)
+logger = logging.getLogger("citysupply_pipeline")
+
+
+def load_data(data_dir: Path = DATA_DIR) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Read the route, journey and supplier-summary CSV files."""
+    files = {
+        "routes": data_dir / "da_bus_routes.csv",
+        "journeys": data_dir / "da_journey_records.csv",
+        "summary": data_dir / "da_ridership_summary.csv",
+    }
+    missing = [str(path) for path in files.values() if not path.exists()]
+    if missing:
+        raise FileNotFoundError(
+            "Required dataset file(s) not found: " + ", ".join(missing)
+            + ". Place all three CSV files in the data/ folder."
+        )
+
+    routes = pd.read_csv(files["routes"])
+    journeys = pd.read_csv(files["journeys"])
+    summary = pd.read_csv(files["summary"])
 
     journeys["order_date"] = pd.to_datetime(
         journeys["order_date"], errors="coerce"
@@ -35,54 +71,89 @@ def load_data():
     return routes, journeys, summary
 
 
-def validate_data(routes, journeys, summary):
-    """Run basic completeness, duplication and relationship checks."""
+def validate_required_columns(
+    routes: pd.DataFrame,
+    journeys: pd.DataFrame,
+    summary: pd.DataFrame,
+) -> None:
+    """Fail early if a source file is missing a field used by the pipeline."""
+    datasets = {"routes": routes, "journeys": journeys, "summary": summary}
+    problems = []
+    for name, frame in datasets.items():
+        missing = REQUIRED_COLUMNS[name] - set(frame.columns)
+        if missing:
+            problems.append(f"{name}: {sorted(missing)}")
+    if problems:
+        raise ValueError("Missing required column(s): " + "; ".join(problems))
+
+
+def validate_data(
+    routes: pd.DataFrame,
+    journeys: pd.DataFrame,
+    summary: pd.DataFrame,
+) -> Dict:
+    """Return completeness, duplicate, key-coverage and range checks."""
+    validate_required_columns(routes, journeys, summary)
+
+    unmatched_route_rows = journeys.loc[
+        ~journeys["route_id"].isin(routes["route_id"])
+    ]
+    suppliers_in_journeys = set(journeys["supplier_id"].dropna())
+    suppliers_in_summary = set(summary["supplier_id"].dropna())
+
     checks = {
-        "routes_rows": int(len(routes)),
-        "journeys_rows": int(len(journeys)),
-        "summary_rows": int(len(summary)),
-        "routes_missing_values": int(routes.isna().sum().sum()),
-        "journeys_missing_values": int(journeys.isna().sum().sum()),
-        "summary_missing_values": int(summary.isna().sum().sum()),
-        "routes_duplicate_rows": int(routes.duplicated().sum()),
-        "journeys_duplicate_rows": int(journeys.duplicated().sum()),
-        "summary_duplicate_rows": int(summary.duplicated().sum()),
-        "unmatched_journey_route_ids": int(
-            (~journeys["route_id"].isin(routes["route_id"])).sum()
+        "dataset_rows": {
+            "routes": int(len(routes)),
+            "journeys": int(len(journeys)),
+            "supplier_monthly_summary": int(len(summary)),
+        },
+        "missing_values": {
+            "routes": int(routes.isna().sum().sum()),
+            "journeys": int(journeys.isna().sum().sum()),
+            "supplier_monthly_summary": int(summary.isna().sum().sum()),
+        },
+        "duplicate_rows": {
+            "routes": int(routes.duplicated().sum()),
+            "journeys": int(journeys.duplicated().sum()),
+            "supplier_monthly_summary": int(summary.duplicated().sum()),
+        },
+        "unmatched_journey_route_rows": int(len(unmatched_route_rows)),
+        "journey_supplier_count": int(len(suppliers_in_journeys)),
+        "summary_supplier_count": int(len(suppliers_in_summary)),
+        "journey_suppliers_absent_from_summary": sorted(
+            suppliers_in_journeys - suppliers_in_summary
         ),
-        "journey_supplier_count": int(journeys["supplier_id"].nunique()),
-        "summary_supplier_count": int(summary["supplier_id"].nunique()),
-        "suppliers_in_journeys_missing_from_summary": sorted(
-            set(journeys["supplier_id"].dropna())
-            - set(summary["supplier_id"].dropna())
+        "invalid_order_dates": int(journeys["order_date"].isna().sum()),
+        "nonpositive_order_quantities": int(
+            (journeys["quantity_ordered"] <= 0).sum()
         ),
     }
     return checks
 
 
-def calculate_overall_metrics(journeys):
-    """Calculate overall delivery and fulfilment baseline metrics."""
+def calculate_overall_metrics(journeys: pd.DataFrame) -> Dict:
+    """Calculate delivery reliability, quantity fulfilment and lead-time KPIs."""
     total_orders = len(journeys)
-    total_ordered = journeys["quantity_ordered"].sum()
-    total_delivered = journeys["quantity_delivered"].sum()
+    total_ordered = float(journeys["quantity_ordered"].sum())
+    total_delivered = float(journeys["quantity_delivered"].sum())
 
-    metrics = {
+    if total_orders == 0:
+        raise ValueError("Journey dataset is empty; baseline metrics cannot be calculated.")
+
+    return {
         "total_orders": int(total_orders),
         "otif_orders": int(journeys["otif"].sum()),
         "otif_rate_pct": round(float(journeys["otif"].mean() * 100), 2),
         "on_time_orders": int(journeys["is_on_time"].sum()),
-        "on_time_rate_pct": round(
-            float(journeys["is_on_time"].mean() * 100), 2
-        ),
+        "on_time_rate_pct": round(float(journeys["is_on_time"].mean() * 100), 2),
         "in_full_orders": int(journeys["is_in_full"].sum()),
-        "in_full_rate_pct": round(
-            float(journeys["is_in_full"].mean() * 100), 2
+        "in_full_rate_pct": round(float(journeys["is_in_full"].mean() * 100), 2),
+        "quantity_ordered": total_ordered,
+        "quantity_delivered": total_delivered,
+        "quantity_fulfilment_pct": (
+            round(total_delivered / total_ordered * 100, 2)
+            if total_ordered else None
         ),
-        "quantity_ordered": int(total_ordered),
-        "quantity_delivered": int(total_delivered),
-        "quantity_fulfilment_pct": round(
-            float(total_delivered / total_ordered * 100), 2
-        ) if total_ordered else None,
         "average_lead_time_days": round(
             float(journeys["lead_time_days"].mean()), 2
         ),
@@ -93,11 +164,10 @@ def calculate_overall_metrics(journeys):
             float(journeys["defect_rate"].mean()), 2
         ),
     }
-    return metrics
 
 
-def build_supplier_metrics(journeys):
-    """Aggregate delivery performance by supplier."""
+def build_supplier_metrics(journeys: pd.DataFrame) -> pd.DataFrame:
+    """Summarise delivery KPIs by supplier."""
     result = journeys.groupby("supplier_id").agg(
         total_orders=("record_id", "count"),
         OTIF_Rate=("otif", "mean"),
@@ -107,20 +177,19 @@ def build_supplier_metrics(journeys):
         Avg_Defect_Rate=("defect_rate", "mean"),
     ).reset_index()
 
-    rate_columns = ["OTIF_Rate", "On_Time_Rate", "In_Full_Rate"]
-    result[rate_columns] = (result[rate_columns] * 100).round(2)
-    result[["Avg_Lead_Time_Days", "Avg_Defect_Rate"]] = (
-        result[["Avg_Lead_Time_Days", "Avg_Defect_Rate"]].round(2)
-    )
-    return result
+    rates = ["OTIF_Rate", "On_Time_Rate", "In_Full_Rate"]
+    result[rates] = (result[rates] * 100).round(2)
+    other = ["Avg_Lead_Time_Days", "Avg_Defect_Rate"]
+    result[other] = result[other].round(2)
+    return result.sort_values("OTIF_Rate", ascending=False)
 
 
-def build_monthly_metrics(journeys):
-    """Aggregate delivery performance by order month."""
-    monthly = journeys.dropna(subset=["order_date"]).copy()
-    monthly["Month"] = monthly["order_date"].dt.to_period("M").astype(str)
+def build_monthly_metrics(journeys: pd.DataFrame) -> pd.DataFrame:
+    """Summarise delivery KPIs by order month."""
+    valid = journeys.dropna(subset=["order_date"]).copy()
+    valid["Month"] = valid["order_date"].dt.to_period("M").astype(str)
 
-    result = monthly.groupby("Month").agg(
+    result = valid.groupby("Month").agg(
         Total_Orders=("record_id", "count"),
         OTIF_Rate=("otif", "mean"),
         On_Time_Rate=("is_on_time", "mean"),
@@ -137,8 +206,10 @@ def build_monthly_metrics(journeys):
     return result
 
 
-def build_route_metrics(routes, journeys):
-    """Aggregate journey performance by route and attach route details."""
+def build_route_metrics(
+    routes: pd.DataFrame, journeys: pd.DataFrame
+) -> pd.DataFrame:
+    """Summarise delivery KPIs by route and append route attributes."""
     result = journeys.groupby("route_id").agg(
         Total_Orders=("record_id", "count"),
         OTIF_Rate=("otif", "mean"),
@@ -150,82 +221,85 @@ def build_route_metrics(routes, journeys):
     result[["OTIF_Rate", "On_Time_Rate"]] = (
         result[["OTIF_Rate", "On_Time_Rate"]] * 100
     ).round(2)
-
-    route_columns = [
+    route_fields = [
         "route_id", "route_name", "source_city", "destination_city",
-        "distance_km", "carrier_type"
+        "distance_km", "standard_transit_days", "carrier_type",
     ]
-    result = result.merge(
-        routes[route_columns],
+    return result.merge(
+        routes[route_fields],
         on="route_id",
         how="left",
-        validate="many_to_one"
-    )
-    return result.round(2).sort_values("OTIF_Rate", ascending=False)
+        validate="many_to_one",
+    ).sort_values("OTIF_Rate", ascending=False).round(2)
 
 
-def main():
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+def build_supplier_summary_report(summary: pd.DataFrame) -> pd.DataFrame:
+    """Retain the supplied supplier-month summary as a clean output report."""
+    return summary.copy()
 
-    print("CitySupply Week 3 Data Pipeline")
-    print("--------------------------------")
 
-    routes, journeys, summary = load_data()
-    print("Loaded datasets:")
-    print(f"  Routes: {routes.shape}")
-    print(f"  Journeys: {journeys.shape}")
-    print(f"  Monthly summary: {summary.shape}")
+def save_outputs(
+    checks: Dict,
+    overall: Dict,
+    supplier: pd.DataFrame,
+    monthly: pd.DataFrame,
+    route: pd.DataFrame,
+    summary_report: pd.DataFrame,
+    output_dir: Path = OUTPUT_DIR,
+) -> None:
+    """Write all validation and analysis outputs to disk."""
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-    checks = validate_data(routes, journeys, summary)
-    metrics = calculate_overall_metrics(journeys)
-    supplier_metrics = build_supplier_metrics(journeys)
-    monthly_metrics = build_monthly_metrics(journeys)
-    route_metrics = build_route_metrics(routes, journeys)
-
-    # Save machine-readable validation and KPI results.
-    (OUTPUT_DIR / "data_quality_checks.json").write_text(
+    (output_dir / "data_quality_checks.json").write_text(
         json.dumps(checks, indent=2), encoding="utf-8"
     )
-    (OUTPUT_DIR / "baseline_metrics.json").write_text(
-        json.dumps(metrics, indent=2), encoding="utf-8"
+    (output_dir / "baseline_metrics.json").write_text(
+        json.dumps(overall, indent=2), encoding="utf-8"
     )
-
-    # Save tabular reports.
     pd.DataFrame(
-        [{"Metric": key, "Value": value} for key, value in metrics.items()]
-    ).to_csv(OUTPUT_DIR / "baseline_metrics.csv", index=False)
+        [{"Metric": key, "Value": value} for key, value in overall.items()]
+    ).to_csv(output_dir / "baseline_metrics.csv", index=False)
 
-    supplier_metrics.to_csv(
-        OUTPUT_DIR / "supplier_baseline_metrics.csv", index=False
-    )
-    monthly_metrics.to_csv(
-        OUTPUT_DIR / "monthly_baseline_metrics.csv", index=False
-    )
-    route_metrics.to_csv(
-        OUTPUT_DIR / "route_baseline_metrics.csv", index=False
+    supplier.to_csv(output_dir / "supplier_baseline_metrics.csv", index=False)
+    monthly.to_csv(output_dir / "monthly_baseline_metrics.csv", index=False)
+    route.to_csv(output_dir / "route_baseline_metrics.csv", index=False)
+    summary_report.to_csv(
+        output_dir / "supplier_monthly_source_summary.csv", index=False
     )
 
-    # Add route attributes to the journey-level records.
-    enriched = journeys.merge(
-        routes[
-            ["route_id", "route_name", "source_city", "destination_city",
-             "distance_km", "standard_transit_days", "carrier_type"]
-        ],
-        on="route_id",
-        how="left",
-        validate="many_to_one"
+
+def run_pipeline(
+    data_dir: Path = DATA_DIR,
+    output_dir: Path = OUTPUT_DIR,
+) -> Dict:
+    """Run ingestion, validation, metric calculations and report export."""
+    logger.info("Loading source datasets from %s", data_dir)
+    routes, journeys, summary = load_data(data_dir)
+
+    logger.info(
+        "Loaded routes=%s, journeys=%s, supplier summary=%s",
+        routes.shape, journeys.shape, summary.shape,
     )
-    enriched.to_csv(OUTPUT_DIR / "journeys_enriched.csv", index=False)
 
-    print("\nOverall baseline metrics:")
-    for name, value in metrics.items():
-        print(f"  {name}: {value}")
+    checks = validate_data(routes, journeys, summary)
+    overall = calculate_overall_metrics(journeys)
+    supplier = build_supplier_metrics(journeys)
+    monthly = build_monthly_metrics(journeys)
+    route = build_route_metrics(routes, journeys)
+    summary_report = build_supplier_summary_report(summary)
 
-    print("\nData-quality checks:")
-    print(json.dumps(checks, indent=2))
+    save_outputs(
+        checks, overall, supplier, monthly, route, summary_report, output_dir
+    )
 
-    print("\nPIPELINE COMPLETE")
-    print(f"Reports saved in: {OUTPUT_DIR}")
+    logger.info("Overall OTIF: %.2f%%", overall["otif_rate_pct"])
+    logger.info("Quantity fulfilment: %.2f%%", overall["quantity_fulfilment_pct"])
+    logger.info("Pipeline completed. Reports saved to %s", output_dir)
+    return {"checks": checks, "overall": overall}
+
+
+def main() -> None:
+    run_pipeline()
 
 
 if __name__ == "__main__":
