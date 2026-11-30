@@ -1,0 +1,15 @@
+{
+  "total_orders": 110,
+  "otif_orders": 77,
+  "otif_rate_pct": 70.0,
+  "on_time_orders": 78,
+  "on_time_rate_pct": 70.91,
+  "in_full_orders": 85,
+  "in_full_rate_pct": 77.27,
+  "quantity_ordered": 23526.0,
+  "quantity_delivered": 23399.0,
+  "quantity_fulfilment_pct": 99.46,
+  "average_lead_time_days": 1.91,
+  "average_delivery_variance_days": 0.34,
+  "average_recorded_defect_rate": 0.56
+}

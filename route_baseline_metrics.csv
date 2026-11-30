@@ -1,0 +1,11 @@
+route_id,Total_Orders,OTIF_Rate,On_Time_Rate,Avg_Lead_Time_Days,Avg_Defect_Rate,route_name,source_city,destination_city,distance_km,standard_transit_days,carrier_type
+R010,3,100.0,100.0,2.0,0.0,Kolkata-Chennai Link,Kolkata,Chennai,1668,2,Rail
+R006,3,100.0,100.0,1.0,0.0,Pune-Mumbai Express,Pune,Mumbai,149,1,Road
+R009,3,100.0,100.0,1.0,0.0,Delhi-Chandigarh Lane,Delhi,Chandigarh,246,1,Road
+R004,19,94.74,94.74,1.05,0.05,Delhi-Jaipur Route,Delhi,Jaipur,281,1,Road
+R001,19,84.21,84.21,2.16,0.12,Mumbai-Delhi Express,Mumbai,Delhi,1415,2,Road
+R002,19,63.16,63.16,1.42,1.17,Bangalore-Chennai Corridor,Bangalore,Chennai,347,1,Road
+R003,19,57.89,57.89,3.63,1.49,Kolkata-Mumbai Link,Kolkata,Mumbai,1980,3,Rail
+R005,19,52.63,52.63,1.63,0.0,Hyderabad-Bangalore Lane,Hyderabad,Bangalore,570,1,Road
+R007,3,33.33,33.33,1.67,0.6,Chennai-Hyderabad Corridor,Chennai,Hyderabad,626,1,Road
+R008,3,0.0,33.33,1.67,2.17,Ahmedabad-Mumbai Route,Ahmedabad,Mumbai,524,1,Road

@@ -1,0 +1,29 @@
+{
+  "dataset_rows": {
+    "routes": 20,
+    "journeys": 110,
+    "supplier_monthly_summary": 90
+  },
+  "missing_values": {
+    "routes": 0,
+    "journeys": 0,
+    "supplier_monthly_summary": 0
+  },
+  "duplicate_rows": {
+    "routes": 0,
+    "journeys": 0,
+    "supplier_monthly_summary": 0
+  },
+  "unmatched_journey_route_rows": 0,
+  "journey_supplier_count": 10,
+  "summary_supplier_count": 5,
+  "journey_suppliers_absent_from_summary": [
+    "S006",
+    "S007",
+    "S008",
+    "S009",
+    "S010"
+  ],
+  "invalid_order_dates": 0,
+  "nonpositive_order_quantities": 0
+}
