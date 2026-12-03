@@ -10,7 +10,7 @@ st.set_page_config(
     layout="wide"
 )
 
-DATA = Path(__file__).parent / "data"
+DATA = Path(__file__).parent
 
 @st.cache_data
 def load_data():
