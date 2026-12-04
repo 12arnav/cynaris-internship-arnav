@@ -99,22 +99,53 @@ if filtered.empty:
     st.warning("No records match the selected filters.")
     st.stop()
 
-# ---------------- KPI CALCULATIONS ----------------
+# ---------------- KPI CARDS ----------------
 
-total_orders = len(filtered)
-otif = filtered["otif"].mean() * 100
-on_time = filtered["is_on_time"].mean() * 100
-in_full = filtered["is_in_full"].mean() * 100
-
-quantity_fill = (
-    filtered["quantity_delivered"].sum()
-    / filtered["quantity_ordered"].sum() * 100
-    if filtered["quantity_ordered"].sum() else 0
+st.markdown("### Executive Overview")
+st.caption(
+    "Key indicators summarising order fulfilment, "
+    "delivery reliability and product quality."
 )
 
-avg_lead = filtered["lead_time_days"].mean()
-avg_variance = filtered["variance_days"].mean()
-avg_defect = filtered["defect_rate"].mean()
+c1, c2, c3, c4 = st.columns(4)
+
+c1.metric(
+    "Total Orders", f"{total_orders:,}",
+    help="Total number of journey records matching the selected filters."
+)
+c2.metric(
+    "OTIF Rate", f"{otif:.2f}%",
+    help="Percentage of orders delivered both on time and in full."
+)
+c3.metric(
+    "On-Time Delivery", f"{on_time:.2f}%",
+    help="Percentage of orders delivered by the committed delivery date."
+)
+c4.metric(
+    "In-Full Delivery", f"{in_full:.2f}%",
+    help="Percentage of orders where the full ordered quantity was delivered."
+)
+
+c5, c6, c7, c8 = st.columns(4)
+
+c5.metric(
+    "Quantity Fill Rate", f"{quantity_fill:.2f}%",
+    help="Total quantity delivered divided by total quantity ordered."
+)
+c6.metric(
+    "Average Lead Time", f"{avg_lead:.2f} days",
+    help="Average number of days taken to fulfil deliveries."
+)
+c7.metric(
+    "Delivery Variance", f"{avg_variance:.2f} days",
+    help="Average difference between actual and committed delivery dates."
+)
+c8.metric(
+    "Average Defect Rate", f"{avg_defect:.2f}",
+    help="Average recorded defect-rate value in the filtered journey records."
+)
+
+st.divider()
 
 # ---------------- KPI CARDS ----------------
 
