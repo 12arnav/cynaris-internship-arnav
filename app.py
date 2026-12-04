@@ -43,6 +43,11 @@ data, summary = load_data()
 # ---------------- SIDEBAR FILTERS ----------------
 
 st.sidebar.title("Dashboard Filters")
+st.sidebar.caption(
+    "Use the filters below to explore delivery performance "
+    by supplier, product category, route and order date. "
+    "Select multiple values or clear selections to customise the view."
+)
 
 suppliers = sorted(data["supplier_id"].unique())
 categories = sorted(data["product_category"].unique())
