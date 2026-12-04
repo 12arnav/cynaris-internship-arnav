@@ -168,10 +168,11 @@ st.divider()
 # ---------------- MONTHLY TRENDS ----------------
 
 st.markdown("### Monthly Delivery Trends")
+st.caption("Track changes in delivery performance over time.")
 
 monthly = (
     filtered.assign(
-        Month=filtered["order_date"].dt.to_period("M").astype(str)
+        Month=filtered["order_date"].dt.to_period("M").dt.to_timestamp()
     )
     .groupby("Month")
     .agg(
@@ -181,10 +182,13 @@ monthly = (
         In_Full_Rate=("is_in_full", "mean")
     )
     .reset_index()
+    .sort_values("Month")
 )
 
 for col in ["OTIF_Rate", "On_Time_Rate", "In_Full_Rate"]:
     monthly[col] *= 100
+
+monthly["Month"] = monthly["Month"].dt.strftime("%b %Y")
 
 fig_monthly = px.line(
     monthly,
@@ -192,10 +196,19 @@ fig_monthly = px.line(
     y=["OTIF_Rate", "On_Time_Rate", "In_Full_Rate"],
     markers=True,
     title="Monthly Delivery Performance",
-    labels={"value": "Rate (%)", "Month": "Month", "variable": "Metric"}
+    labels={
+        "value": "Performance Rate (%)",
+        "Month": "Month",
+        "variable": "Delivery Metric"
+    }
 )
-st.plotly_chart(fig_monthly, use_container_width=True)
 
+fig_monthly.update_layout(
+    hovermode="x unified",
+    legend_title_text="Performance Metric"
+)
+
+st.plotly_chart(fig_monthly, use_container_width=True)
 # ---------------- SUPPLIER PERFORMANCE ----------------
 
 st.markdown("### Supplier Performance")
